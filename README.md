@@ -3,7 +3,7 @@
 Pick an exact pixel frame (say 1920 x 1080) in any CRS, interactively, and get
 the grid that puts every source on it: CRS + extent + dimension.
 
-Live page: https://mdsumner.github.io/pixframe/ (once Pages is enabled)
+ https://mdsumner.github.io/pixframe/ 
 
 ## What it does
 
