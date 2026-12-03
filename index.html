@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pixframe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css">
+<style>
+/* Layout idea: a light table. Map fills the left, a fixed-aspect frame sits in its
+   centre and the imagery slides underneath; the right rail holds the grid and recipes.
+   Single dark theme by choice, so imagery colour is judged against neutral grey. */
+:root {
+  color-scheme: dark;
+  --bg: #16181a;
+  --panel: #1e2124;
+  --line: #33383d;
+  --ink: #e6e3dc;
+  --muted: #9aa0a6;
+  --frame: #ffd23f;
+  --field: #121416;
+  --bad: #ff7b6b;
+  --display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 var(--display); display: flex; }
+#mapwrap { position: relative; flex: 1 1 auto; min-width: 0; background: #0c0d0e; }
+#map { position: absolute; inset: 0; }
+#frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  border: 1.5px solid var(--frame); box-shadow: 0 0 0 9999px rgba(8, 9, 10, 0.55);
+  pointer-events: none; z-index: 5; }
+#frame span { position: absolute; left: 0; top: 100%; margin-top: 6px; white-space: nowrap;
+  font: 500 12px var(--mono); color: var(--frame); font-variant-numeric: tabular-nums; }
+#frame i { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  background: linear-gradient(var(--frame), var(--frame)) center/1px 100% no-repeat,
+              linear-gradient(var(--frame), var(--frame)) center/100% 1px no-repeat; opacity: .8; }
+aside { flex: 0 0 400px; max-width: 100%; background: var(--panel); border-left: 1px solid var(--line);
+  overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+h1 { font: 600 18px var(--display); margin: 0; letter-spacing: .01em; }
+h1 small { display: block; font: 400 13px var(--display); color: var(--muted); margin-top: 2px; }
+h2 { font: 600 11px var(--display); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0 0 8px; }
+section { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row > label { color: var(--muted); flex: 0 0 76px; }
+input[type=text], input[type=number], select { background: var(--field); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 4px; padding: 5px 7px; font: 13px var(--mono); min-width: 0; }
+input[type=number] { width: 86px; }
+input[type=text] { flex: 1 1 120px; }
+select { flex: 1 1 140px; font-family: var(--display); }
+button { background: #2a2e32; color: var(--ink); border: 1px solid var(--line); border-radius: 4px;
+  padding: 5px 10px; font: 500 13px var(--display); cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--frame); color: #1a1500; border-color: var(--frame); }
+button.chip { padding: 2px 8px; font: 12px var(--mono); }
+:focus-visible { outline: 2px solid var(--frame); outline-offset: 1px; }
+.check { display: flex; gap: 6px; align-items: center; color: var(--ink); }
+#grid { font: 13px/1.6 var(--mono); font-variant-numeric: tabular-nums; background: var(--field);
+  border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; display: grid;
+  grid-template-columns: auto 1fr; column-gap: 12px; }
+#grid dt { color: var(--muted); } #grid dd { margin: 0; overflow-wrap: anywhere; }
+.tabs { display: flex; gap: 4px; }
+.tabs button[aria-selected=true] { border-color: var(--frame); color: var(--frame); }
+pre { margin: 0; background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 10px;
+  font: 12px/1.5 var(--mono); overflow-x: auto; white-space: pre; max-height: 260px; }
+.layer { display: grid; grid-template-columns: auto 1fr 90px auto; gap: 8px; align-items: center; }
+.layer .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer .err { grid-column: 1 / -1; color: var(--bad); font-size: 12px; }
+#drop { border: 1px dashed var(--line); border-radius: 4px; padding: 8px; color: var(--muted); font-size: 13px; }
+#drop.over { border-color: var(--frame); color: var(--ink); }
+#status { min-height: 1.4em; color: var(--muted); font-size: 13px; }
+#status.bad { color: var(--bad); }
+.note { color: var(--muted); font-size: 12px; margin: 0; }
+.ol-attribution { font-size: 11px; }
+@media (max-width: 760px) {
+  body { flex-direction: column; }
+  #mapwrap { flex: 0 0 55%; }
+  aside { flex: 1 1 auto; border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<div id="mapwrap">
+  <div id="map"></div>
+  <div id="frame"><i></i><span id="framelabel"></span></div>
+</div>
+<aside>
+  <h1>pixframe<small>Pick an exact pixel frame in any CRS. Warp every source onto it.</small></h1>
+
+  <section>
+    <h2>Frame</h2>
+    <div class="row"><label for="w">Pixels</label>
+      <input type="number" id="w" min="16" max="8192" step="1" value="1920"> x
+      <input type="number" id="h" min="16" max="8192" step="1" value="1080">
+      <select id="preset" aria-label="Size preset" style="flex:1 1 90px">
+        <option value="">preset</option><option>1920x1080</option><option>3840x2160</option>
+        <option>1280x720</option><option>1600x1200</option><option>1080x1080</option><option>1080x1920</option>
+      </select></div>
+    <div class="row"><label for="crs">CRS</label>
+      <select id="crs">
+        <option value="utm">UTM zone at map centre</option>
+        <option value="EPSG:3857">Web Mercator (EPSG:3857)</option>
+        <option value="EPSG:3031">Antarctic polar stereo (EPSG:3031)</option>
+        <option value="EPSG:3413">Arctic polar stereo (EPSG:3413)</option>
+        <option value="other">Other EPSG code or PROJ string</option>
+      </select></div>
+    <div class="row" id="otherrow" hidden><label for="othercrs">Definition</label>
+      <input type="text" id="othercrs" placeholder="EPSG:28355 or +proj=laea +lon_0=147 +lat_0=-42">
+      <button id="applycrs">Use</button></div>
+    <div class="row"><label for="res">Pixel size</label>
+      <input type="number" id="res" min="0" step="any"> <span id="units">m</span>
+      <label class="check" style="flex:0 0 auto;color:var(--ink)"><input type="checkbox" id="lock"> lock</label></div>
+    <div class="row" id="chips"><label>Common</label></div>
+    <div class="row"><label for="goto">Go to</label>
+      <input type="text" id="goto" placeholder="lat, lon  e.g. -34.93, 138.60">
+      <button id="gobtn">Go</button></div>
+    <div class="row"><label for="ppi">Output ppi</label>
+      <input type="number" id="ppi" min="1" step="any" value="96"> <span class="note">sets the scale and physical size shown below</span></div>
+    <label class="check"><input type="checkbox" id="snap" checked> Snap frame corner to whole pixels of this size</label>
+  </section>
+
+  <section>
+    <h2>Grid</h2>
+    <dl id="grid"></dl>
+  </section>
+
+  <section>
+    <h2>Recipe</h2>
+    <div class="row">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="gdal" aria-selected="true">GDAL</button>
+        <button role="tab" data-tab="r" aria-selected="false">R</button>
+        <button role="tab" data-tab="py" aria-selected="false">Python</button>
+        <button role="tab" data-tab="spec" aria-selected="false">Spec</button>
+      </div>
+      <button id="copy" style="margin-left:auto">Copy</button>
+    </div>
+    <pre id="recipe"></pre>
+    <p class="note">Run the same recipe on each source. Every output has the same CRS, extent and size, so they stack pixel for pixel.</p>
+  </section>
+
+  <section>
+    <h2>Layers</h2>
+    <div class="row"><label for="basemap">Basemap</label>
+      <select id="basemap">
+        <option value="esri">World Imagery (Esri)</option>
+        <option value="s2">Sentinel-2 cloudless 2016 (EOX)</option>
+        <option value="osm">OpenStreetMap</option>
+        <option value="none">None</option>
+      </select>
+      <input type="range" id="baseop" min="0" max="1" step="0.05" value="1" aria-label="Basemap opacity" style="width:90px"></div>
+    <div id="layers"></div>
+    <div class="row"><input type="text" id="cogurl" placeholder="https://.../image.tif (COG, CORS enabled)">
+      <input type="text" id="cogrange" placeholder="min,max" style="flex:0 0 76px">
+      <button id="addcog">Add</button></div>
+    <div id="drop">Drop GeoTIFF files here, or <label for="file" style="color:var(--frame);cursor:pointer">choose files</label>
+      <input type="file" id="file" accept=".tif,.tiff" multiple hidden>. They stay in your browser.</div>
+  </section>
+
+  <section>
+    <h2>Export what you see</h2>
+    <div class="row">
+      <button class="primary" id="extif">GeoTIFF</button>
+      <button id="expng">PNG + world file</button>
+    </div>
+    <div id="status" role="status"></div>
+    <p class="note">Exports render the visible layers into the frame as 8-bit RGBA at exactly the frame size. For full bit depth, run the recipe on the source data. Check the basemap provider's terms before reusing its imagery.</p>
+  </section>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/proj4@2.15.0/dist/proj4.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ol@10.6.1/dist/ol.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---- CRS registry: all WGS84 UTM zones plus the polar grids, no network needed
+  for (var z = 1; z <= 60; z++) {
+    var zz = (z < 10 ? "0" : "") + z;
+    proj4.defs("EPSG:326" + zz, "+proj=utm +zone=" + z + " +datum=WGS84 +units=m +no_defs");
+    proj4.defs("EPSG:327" + zz, "+proj=utm +zone=" + z + " +south +datum=WGS84 +units=m +no_defs");
+  }
+  proj4.defs("EPSG:3031", "+proj=stere +lat_0=-90 +lat_ts=-71 +lon_0=0 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs");
+  proj4.defs("EPSG:3413", "+proj=stere +lat_0=90 +lat_ts=70 +lon_0=-45 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs");
+  ol.proj.proj4.register(proj4);
+
+  function utmCode(lon, lat) {
+    var zone = Math.min(60, Math.max(1, Math.floor((lon + 180) / 6) + 1));
+    return "EPSG:" + ((lat < 0 ? 32700 : 32600) + zone);
+  }
+
+  // ---- state
+  var state = { W: 1920, H: 1080, crs: "EPSG:32754", srs: null, res: 10, snap: true, lock: false, fw: 100, fh: 100, tab: "gdal" };
+  var layers = [];      // user GeoTIFF layers: {id, name, url|blob, min, max, opacity, visible, proj, error}
+  var nextId = 1;
+  var base = { kind: "esri", opacity: 1 };
+
+  function status(msg, bad) { $("status").textContent = msg || ""; $("status").className = bad ? "bad" : ""; }
+
+  // ---- layers
+  function baseLayer() {
+    var src = null;
+    if (base.kind === "esri") src = new ol.source.XYZ({ crossOrigin: "anonymous", maxZoom: 19,
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      attributions: "Imagery: Esri, Maxar, Earthstar Geographics" });
+    if (base.kind === "s2") src = new ol.source.XYZ({ crossOrigin: "anonymous", maxZoom: 14,
+      url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2016_3857/default/g/{z}/{y}/{x}.jpg",
+      attributions: "Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016)" });
+    if (base.kind === "osm") src = new ol.source.OSM({ crossOrigin: "anonymous" });
+    if (!src) return null;
+    return new ol.layer.Tile({ source: src, opacity: base.opacity });
+  }
+  function tiffSource(d) {
+    var s = d.blob ? { blob: d.blob } : { url: d.url };
+    if (d.min != null && d.max != null) { s.min = d.min; s.max = d.max; }
+    // When a layer is warped into the frame CRS, zero is treated as empty so the
+    // corners outside its footprint stay transparent instead of opaque black.
+    if (d.proj && d.proj !== state.crs) s.nodata = 0;
+    var o = { sources: [s] };
+    if (d.proj) o.projection = d.proj;
+    return new ol.source.GeoTIFF(o);
+  }
+  function tiffLayer(d) { return new ol.layer.WebGLTile({ source: tiffSource(d), opacity: d.opacity, visible: d.visible }); }
+  function buildLayers() {
+    var out = [], b = baseLayer();
+    if (b) out.push(b);
+    layers.forEach(function (d) { if (!d.error) out.push(tiffLayer(d)); });
+    return out;
+  }
+
+  // ---- map
+  var map = new ol.Map({ target: "map", layers: [], controls: ol.control.defaults.defaults({ rotate: false }),
+    interactions: ol.interaction.defaults.defaults({ altShiftDragRotate: false, pinchRotate: false }) });
+  function refreshLayers() { state.layersCrs = state.crs; map.setLayers(buildLayers()); }
+
+  function layoutFrame() {
+    var size = map.getSize();
+    if (!size) return;
+    var pad = Math.min(56, size[0] * 0.08);
+    var s = Math.min((size[0] - 2 * pad) / state.W, (size[1] - 2 * pad - 14) / state.H);
+    state.fw = Math.max(8, state.W * s); state.fh = Math.max(8, state.H * s);
+    $("frame").style.width = state.fw + "px"; $("frame").style.height = state.fh + "px";
+  }
+  function setView(center, res) {
+    var vr = res * state.W / state.fw;
+    var o = { projection: state.crs, center: center, resolution: vr, smoothResolutionConstraint: false };
+    if (state.lock) { o.resolutions = [vr]; o.constrainResolution = true; }
+    var v = new ol.View(o);
+    v.on("change:resolution", update); v.on("change:center", update);
+    state.res = res; state.asked = res;
+    if (state.layersCrs !== state.crs) refreshLayers();
+    map.setView(v);
+    update();
+  }
+
+  // ---- the grid: everything else is derived from this
+  function frame() {
+    var c = map.getView().getCenter(), r = state.res, W = state.W, H = state.H;
+    var xmin = c[0] - W * r / 2, ymax = c[1] + H * r / 2;
+    if (state.snap) { xmin = Math.round(xmin / r) * r; ymax = Math.round(ymax / r) * r; }
+    return { crs: state.crs, W: W, H: H, res: r, xmin: xmin, ymax: ymax, xmax: xmin + W * r, ymin: ymax - H * r };
+  }
+  function isDeg() { var p = ol.proj.get(state.crs); return p && p.getUnits() === "degrees"; }
+  function num(v) { return String(parseFloat(v.toFixed(isDeg() ? 10 : 4))); }
+  function srsArg() { return state.srs ? "'" + state.srs + "'" : state.crs; }
+
+  function recipes(f) {
+    var te = [f.xmin, f.ymin, f.xmax, f.ymax].map(num), r = num(f.res), srs = srsArg();
+    var q = state.srs ? '"' + state.srs + '"' : '"' + state.crs + '"';
+    return {
+      gdal:
+        "# classic\n" +
+        "gdalwarp -t_srs " + srs + " \\\n  -te " + te.join(" ") + " \\\n  -ts " + f.W + " " + f.H + " -r bilinear \\\n  input.tif frame.tif\n\n" +
+        "# gdal CLI, 3.11 or later (older builds spell it --dst-crs)\n" +
+        "gdal raster reproject --output-crs " + srs + " \\\n  --bbox " + te.join(",") + " \\\n  --size " + f.W + "," + f.H + " -r bilinear \\\n  input.tif frame.tif\n\n" +
+        "# 8-bit picture for a slide, with a world file\n" +
+        "gdal_translate -of PNG -co WORLDFILE=YES frame.tif frame.png",
+      r:
+        "library(terra)\n" +
+        "## the frame: extent + dimension + crs, no pixels yet\n" +
+        "grid <- rast(ext(" + [te[0], te[2], te[1], te[3]].join(", ") + "),\n" +
+        "             ncols = " + f.W + ", nrows = " + f.H + ",\n             crs = " + q + ")\n" +
+        "## any source, any resolution, any CRS (file, URL, or GDAL dsn)\n" +
+        "im <- project(rast(\"input.tif\"), grid, method = \"bilinear\", by_util = TRUE)\n" +
+        "writeRaster(im, \"frame.tif\", overwrite = TRUE)\n\n" +
+        "## plot native: one cell per device pixel\n" +
+        "png(\"frame.png\", width = " + f.W + ", height = " + f.H + ")\n" +
+        "plotRGB(im, mar = 0)   ## or plot(im, mar = 0, axes = FALSE, legend = FALSE)\n" +
+        "dev.off()",
+      py:
+        "import rioxarray\n" +
+        "from affine import Affine\n" +
+        "from rasterio.enums import Resampling\n\n" +
+        "transform = Affine(" + r + ", 0, " + te[0] + ", 0, -" + r + ", " + te[3] + ")\n" +
+        "src = rioxarray.open_rasterio(\"input.tif\")\n" +
+        "out = src.rio.reproject(" + q + ", shape=(" + f.H + ", " + f.W + "),\n" +
+        "                        transform=transform, resampling=Resampling.bilinear)\n" +
+        "out.rio.to_raster(\"frame.tif\")",
+      spec: JSON.stringify({ crs: state.srs || state.crs, extent: te.map(Number), dimension: [f.W, f.H],
+        resolution: Number(r), geotransform: [Number(te[0]), Number(r), 0, Number(te[3]), 0, -Number(r)] }, null, 2) +
+        "\n\n# world file (.pgw / .tfw)\n" + [r, 0, 0, "-" + r, num(f.xmin + f.res / 2), num(f.ymax - f.res / 2)].join("\n")
+    };
+  }
+
+  var hashTimer = null;
+  function update() {
+    var v = map.getView();
+    if (!v || !v.getCenter()) return;
+    state.res = v.getResolution() * state.fw / state.W;
+    if (state.asked && Math.abs(state.res - state.asked) < state.asked * 1e-9) state.res = state.asked;
+    var f = frame(), deg = isDeg(), u = deg ? "deg" : "m";
+    if (document.activeElement !== $("res")) $("res").value = num(f.res);
+    $("units").textContent = u + " / pixel";
+    $("framelabel").textContent = f.W + " x " + f.H + " px   " + num(f.res) + " " + u + "/px";
+    var ll = ol.proj.toLonLat(v.getCenter(), state.crs);
+    var rows = [["crs", state.srs || state.crs], ["xmin", num(f.xmin)], ["ymin", num(f.ymin)], ["xmax", num(f.xmax)], ["ymax", num(f.ymax)],
+      ["size", f.W + " x " + f.H + " px"], ["pixel", num(f.res) + " " + u]];
+    if (!deg) rows.push(["ground", (f.W * f.res / 1000).toFixed(2) + " x " + (f.H * f.res / 1000).toFixed(2) + " km"]);
+    var ppi = +$("ppi").value;
+    if (!deg && ppi > 0) {
+      rows.push(["scale", "1:" + Math.round(f.res * ppi / 0.0254).toLocaleString("en-US") + " at " + ppi + " ppi"]);
+      rows.push(["physical", (f.W / ppi * 25.4).toFixed(0) + " x " + (f.H / ppi * 25.4).toFixed(0) + " mm"]);
+    }
+    rows.push(["centre", ll[1].toFixed(5) + ", " + ll[0].toFixed(5) + " (lat, lon)"]);
+    $("grid").innerHTML = rows.map(function (r) { return "<dt>" + r[0] + "</dt><dd>" + r[1].replace(/</g, "&lt;") + "</dd>"; }).join("");
+    $("recipe").textContent = recipes(f)[state.tab];
+    clearTimeout(hashTimer);
+    hashTimer = setTimeout(function () {
+      if (state.srs) return;
+      var c = v.getCenter();
+      try { history.replaceState(null, "", "#crs=" + state.crs + "&c=" + num(c[0]) + "," + num(c[1]) + "&r=" + num(state.res) + "&s=" + state.W + "x" + state.H); } catch (e) {}
+    }, 300);
+  }
+
+  // ---- CRS switching keeps the same place and pixel size where units allow
+  function switchCrs(code, srs) {
+    var v = map.getView(), ll = v && v.getCenter() ? ol.proj.toLonLat(v.getCenter(), state.crs) : [138.6, -34.93];
+    var wasDeg = isDeg();
+    if (code === "utm") code = utmCode(ll[0], ll[1]);
+    state.crs = code; state.srs = srs || null;
+    var res = state.res;
+    if (isDeg() !== wasDeg) res = isDeg() ? res / 111320 : res * 111320;
+    setView(ol.proj.fromLonLat(ll, code), res);
+    status("Frame CRS is " + (srs || code) + ".");
+  }
+  $("crs").addEventListener("change", function () {
+    var val = this.value;
+    $("otherrow").hidden = val !== "other";
+    if (val !== "other") switchCrs(val);
+  });
+  $("applycrs").addEventListener("click", function () {
+    var t = $("othercrs").value.trim();
+    if (!t) return;
+    if (t.charAt(0) === "+") {
+      try { proj4.defs("USER:FRAME", t); ol.proj.proj4.register(proj4); switchCrs("USER:FRAME", t); }
+      catch (e) { status("That PROJ string did not parse: " + e.message, true); }
+      return;
+    }
+    var m = t.match(/^(?:EPSG:)?(\d{4,6})$/i);
+    if (!m) { status("Give an EPSG code such as EPSG:28355, or a PROJ string starting with +proj.", true); return; }
+    var code = "EPSG:" + m[1];
+    if (proj4.defs(code)) { switchCrs(code); return; }
+    status("Looking up " + code + " on epsg.io...");
+    ol.proj.proj4.fromEPSGCode(code).then(function () { switchCrs(code); })
+      .catch(function () { status("Could not fetch " + code + " from epsg.io. Paste its PROJ string instead.", true); });
+  });
+
+  // ---- frame controls
+  function setSize(W, H) {
+    W = Math.round(W); H = Math.round(H);
+    if (!(W >= 16 && H >= 16 && W <= 8192 && H <= 8192)) return;
+    var c = map.getView().getCenter(), r = state.res;
+    state.W = W; state.H = H; $("w").value = W; $("h").value = H;
+    layoutFrame(); setView(c, r);
+  }
+  $("w").addEventListener("change", function () { setSize(+$("w").value, +$("h").value); });
+  $("h").addEventListener("change", function () { setSize(+$("w").value, +$("h").value); });
+  $("preset").addEventListener("change", function () {
+    if (this.value) { var p = this.value.split("x"); setSize(+p[0], +p[1]); } this.value = "";
+  });
+  function setRes(r) { if (r > 0 && isFinite(r)) setView(map.getView().getCenter(), r); }
+  $("res").addEventListener("change", function () { setRes(+this.value); });
+  [1, 3, 10, 20, 30, 60, 100, 250, 500, 1000].forEach(function (r) {
+    var b = document.createElement("button"); b.className = "chip"; b.textContent = r;
+    b.title = r + " m per pixel"; b.addEventListener("click", function () { setRes(isDeg() ? r / 111320 : r); });
+    $("chips").appendChild(b);
+  });
+  $("lock").addEventListener("change", function () { state.lock = this.checked; setView(map.getView().getCenter(), state.res); });
+  $("ppi").addEventListener("input", update);
+  $("snap").addEventListener("change", function () { state.snap = this.checked; update(); });
+  function go() {
+    var p = $("goto").value.split(/[,\s]+/).filter(Boolean).map(Number);
+    if (p.length !== 2 || !(Math.abs(p[0]) <= 90) || !(Math.abs(p[1]) <= 360)) { status("Enter latitude then longitude, e.g. -34.93, 138.60", true); return; }
+    if ($("crs").value === "utm") { state.crs = utmCode(p[1], p[0]); }
+    setView(ol.proj.fromLonLat([p[1], p[0]], state.crs), state.res); status("");
+  }
+  $("gobtn").addEventListener("click", go);
+  $("goto").addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+
+  // ---- recipe tabs and copy
+  Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (b) {
+    b.addEventListener("click", function () {
+      state.tab = b.dataset.tab;
+      Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+      update();
+    });
+  });
+  $("copy").addEventListener("click", function () {
+    var t = $("recipe").textContent, btn = this;
+    navigator.clipboard.writeText(t).then(function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1200); })
+      .catch(function () { status("Copy was blocked. Select the text and copy it by hand.", true); });
+  });
+
+  // ---- user layers
+  function renderLayerList() {
+    var box = $("layers"); box.innerHTML = "";
+    layers.forEach(function (d) {
+      var row = document.createElement("div"); row.className = "layer";
+      var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = d.visible; cb.id = "vis" + d.id; cb.setAttribute("aria-label", "Show " + d.name);
+      cb.addEventListener("change", function () { d.visible = cb.checked; refreshLayers(); });
+      var nm = document.createElement("span"); nm.className = "name"; nm.textContent = d.name; nm.title = d.name + (d.proj ? " (" + d.proj + ")" : "");
+      var op = document.createElement("input"); op.type = "range"; op.min = 0; op.max = 1; op.step = 0.05; op.value = d.opacity; op.id = "op" + d.id; op.setAttribute("aria-label", "Opacity of " + d.name);
+      op.addEventListener("input", function () { d.opacity = +op.value; var i = layers.filter(function (x) { return !x.error; }).indexOf(d) + (base.kind === "none" ? 0 : 1);
+        var l = map.getLayers().item(i); if (l) l.setOpacity(d.opacity); });
+      var rm = document.createElement("button"); rm.className = "chip"; rm.textContent = "remove";
+      rm.addEventListener("click", function () { layers.splice(layers.indexOf(d), 1); renderLayerList(); refreshLayers(); });
+      row.appendChild(cb); row.appendChild(nm); row.appendChild(op); row.appendChild(rm);
+      if (d.error) { var e = document.createElement("div"); e.className = "err"; e.textContent = d.error; row.appendChild(e); }
+      box.appendChild(row);
+    });
+  }
+  function addTiff(d) {
+    d.id = nextId++; d.opacity = 1; d.visible = true;
+    status("Reading " + d.name + "...");
+    var probe = tiffSource(d);
+    function fail(msg) { d.error = msg; layers.push(d); renderLayerList(); status(msg, true); }
+    function ready(viewOpts) {
+      d.proj = viewOpts.projection && viewOpts.projection.getCode ? viewOpts.projection.getCode() : String(viewOpts.projection);
+      layers.push(d); renderLayerList(); refreshLayers();
+      if (layers.length === 1 && viewOpts.center) {
+        var ll = ol.proj.toLonLat(viewOpts.center, d.proj);
+        if ($("crs").value === "utm") state.crs = utmCode(ll[0], ll[1]);
+        setView(ol.proj.fromLonLat(ll, state.crs), state.res);
+      }
+      status("Added " + d.name + " (" + d.proj + ").");
+    }
+    probe.getView().then(function (vo) {
+      var code = vo.projection && vo.projection.getCode ? vo.projection.getCode() : null;
+      if (!code) return fail(d.name + ": no CRS found in the file.");
+      if (proj4.defs(code) || code === "EPSG:4326" || code === "EPSG:3857") return ready(vo);
+      return ol.proj.proj4.fromEPSGCode(code).then(function () { ready(vo); },
+        function () { fail(d.name + ": its CRS " + code + " is not built in and could not be fetched from epsg.io."); });
+    }).catch(function (e) { fail(d.name + ": could not be read as a GeoTIFF" + (d.url ? " (check the URL and that the host allows CORS)." : ".")); });
+  }
+  function parseRange(t) { var p = t.split(",").map(Number); return p.length === 2 && isFinite(p[0]) && isFinite(p[1]) && p[1] > p[0] ? p : [null, null]; }
+  $("addcog").addEventListener("click", function () {
+    var u = $("cogurl").value.trim(); if (!/^https?:\/\//.test(u)) { status("Paste the full https URL of a GeoTIFF.", true); return; }
+    var mm = parseRange($("cogrange").value);
+    addTiff({ name: u.split("/").pop().split("?")[0] || u, url: u, min: mm[0], max: mm[1] });
+  });
+  function addFiles(files) {
+    var mm = parseRange($("cogrange").value);
+    Array.prototype.forEach.call(files, function (f) { addTiff({ name: f.name, blob: f, min: mm[0], max: mm[1] }); });
+  }
+  $("file").addEventListener("change", function () { addFiles(this.files); this.value = ""; });
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (t) { document.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (t) { document.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  document.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+  $("basemap").addEventListener("change", function () { base.kind = this.value; refreshLayers(); });
+  $("baseop").addEventListener("input", function () { base.opacity = +this.value; if (base.kind !== "none") map.getLayers().item(0).setOpacity(base.opacity); });
+
+  // ---- export: render the frame at exactly W x H in a hidden map
+  function renderFrame() {
+    var f = frame();
+    return new Promise(function (resolve, reject) {
+      var div = document.createElement("div");
+      div.style.cssText = "position:fixed;left:-" + (f.W + 200) + "px;top:0;width:" + f.W + "px;height:" + f.H + "px;";
+      document.body.appendChild(div);
+      var m = new ol.Map({ target: div, pixelRatio: 1, controls: [], interactions: [], layers: buildLayers(),
+        view: new ol.View({ projection: state.crs, center: [(f.xmin + f.xmax) / 2, (f.ymin + f.ymax) / 2], resolution: f.res }) });
+      var done = false;
+      function finish(err, canvas) { if (done) return; done = true; m.setTarget(null); div.remove(); if (err) reject(err); else resolve({ f: f, canvas: canvas }); }
+      var timer = setTimeout(function () { finish(new Error("Timed out waiting for imagery to load.")); }, 90000);
+      // Reprojected tiles can arrive after the first "rendercomplete", so capture on every
+      // completed render and stop once two forced re-renders bring nothing new to wait for.
+      var last = null, kicks = 0, settle = null;
+      m.on("rendercomplete", function () {
+        if (done) return;
+        try {
+          var canvas = document.createElement("canvas"); canvas.width = f.W; canvas.height = f.H;
+          var ctx = canvas.getContext("2d", { willReadFrequently: true });
+          Array.prototype.forEach.call(div.querySelectorAll(".ol-layer canvas, canvas.ol-layer"), function (c) {
+            if (!c.width) return;
+            var op = c.parentNode.style.opacity || c.style.opacity;
+            ctx.globalAlpha = op === "" ? 1 : Number(op);
+            var t = c.style.transform, mt = t && t.match(/^matrix\(([^(]*)\)$/);
+            var mx = mt ? mt[1].split(",").map(Number) : [parseFloat(c.style.width) / c.width || 1, 0, 0, parseFloat(c.style.height) / c.height || 1, 0, 0];
+            ctx.setTransform(mx[0], mx[1], mx[2], mx[3], mx[4], mx[5]);
+            ctx.drawImage(c, 0, 0);
+          });
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.getImageData(0, 0, 1, 1);   // throws here if a layer host does not allow CORS
+          last = canvas;
+        } catch (e) { clearTimeout(timer); clearTimeout(settle); finish(e); return; }
+        clearTimeout(settle);
+        settle = setTimeout(function () {
+          if (kicks < 2) { kicks++; m.render(); }
+          else { clearTimeout(timer); finish(null, last); }
+        }, 600);
+      });
+    });
+  }
+
+  // Minimal baseline GeoTIFF writer: uncompressed RGBA, one strip, pixel-is-area.
+  function geotiff(rgba, f, epsg, geographic) {
+    var W = f.W, H = f.H;
+    var keys = epsg ? [1, 1, 0, 3, 1024, 0, 1, geographic ? 2 : 1, 1025, 0, 1, 1, geographic ? 2048 : 3072, 0, 1, epsg] : [1, 1, 0, 1, 1025, 0, 1, 1];
+    var tags = [[256, 4, 1, W], [257, 4, 1, H], [258, 3, 4, "bits"], [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, "data"], [277, 3, 1, 4],
+      [278, 4, 1, H], [279, 4, 1, W * H * 4], [284, 3, 1, 1], [338, 3, 1, 2], [33550, 12, 3, "scale"], [33922, 12, 6, "tie"], [34735, 3, keys.length, "keys"]];
+    var ifdSize = 2 + tags.length * 12 + 4, off = { bits: 8 + ifdSize };
+    off.scale = off.bits + 8; off.tie = off.scale + 24; off.keys = off.tie + 48; off.data = off.keys + keys.length * 2;
+    var buf = new ArrayBuffer(off.data + W * H * 4), dv = new DataView(buf);
+    dv.setUint16(0, 0x4949, true); dv.setUint16(2, 42, true); dv.setUint32(4, 8, true);
+    dv.setUint16(8, tags.length, true);
+    tags.forEach(function (t, i) {
+      var p = 10 + i * 12;
+      dv.setUint16(p, t[0], true); dv.setUint16(p + 2, t[1], true); dv.setUint32(p + 4, t[2], true);
+      if (typeof t[3] === "string") dv.setUint32(p + 8, off[t[3]], true);
+      else if (t[1] === 3) dv.setUint16(p + 8, t[3], true); else dv.setUint32(p + 8, t[3], true);
+    });
+    for (var i = 0; i < 4; i++) dv.setUint16(off.bits + i * 2, 8, true);
+    [f.res, f.res, 0].forEach(function (v, i) { dv.setFloat64(off.scale + i * 8, v, true); });
+    [0, 0, 0, f.xmin, f.ymax, 0].forEach(function (v, i) { dv.setFloat64(off.tie + i * 8, v, true); });
+    keys.forEach(function (v, i) { dv.setUint16(off.keys + i * 2, v, true); });
+    new Uint8Array(buf, off.data).set(rgba);
+    return buf;
+  }
+  function save(name, data, type) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: type })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+  function stem(f) { return "frame_" + state.crs.replace(/\W+/g, "") + "_" + f.W + "x" + f.H + "_" + num(f.res).replace(".", "p") + (isDeg() ? "deg" : "m"); }
+  function exportAs(kind) {
+    status("Rendering " + state.W + " x " + state.H + " frame...");
+    renderFrame().then(function (o) {
+      var f = o.f, m = state.crs.match(/^EPSG:(\d+)$/), epsg = m && +m[1] < 65536 ? +m[1] : 0;
+      if (kind === "tif") {
+        var px = o.canvas.getContext("2d").getImageData(0, 0, f.W, f.H).data;
+        save(stem(f) + ".tif", geotiff(px, f, epsg, isDeg()), "image/tiff");
+        status(epsg ? "Saved GeoTIFF with EPSG:" + epsg + "." : "Saved GeoTIFF. The CRS has no EPSG code, so only the pixel grid is stored; assign the CRS when you open it.", !epsg);
+      } else {
+        o.canvas.toBlob(function (b) {
+          save(stem(f) + ".png", b, "image/png");
+          save(stem(f) + ".pgw", [num(f.res), 0, 0, "-" + num(f.res), num(f.xmin + f.res / 2), num(f.ymax - f.res / 2)].join("\n") + "\n", "text/plain");
+          status("Saved PNG and world file. CRS is " + (state.srs || state.crs) + ".");
+        }, "image/png");
+      }
+    }).catch(function (e) {
+      status(/taint|insecure|cross/i.test(String(e)) ? "A layer's host does not allow its pixels to be read. Hide that layer and export again." : "Export failed: " + e.message, true);
+    });
+  }
+  $("extif").addEventListener("click", function () { exportAs("tif"); });
+  $("expng").addEventListener("click", function () { exportAs("png"); });
+
+  // ---- start: from the URL hash, else a 10 m frame in UTM 54S
+  function start() {
+    layoutFrame();
+    var h = {}, c = null;
+    location.hash.replace(/^#/, "").split("&").forEach(function (kv) { var p = kv.split("="); if (p.length === 2) h[p[0]] = decodeURIComponent(p[1]); });
+    if (h.s && /^\d+x\d+$/.test(h.s)) { var s = h.s.split("x"); state.W = +s[0]; state.H = +s[1]; $("w").value = s[0]; $("h").value = s[1]; layoutFrame(); }
+    if (h.crs && proj4.defs(h.crs) && h.c) { c = h.c.split(",").map(Number); state.crs = h.crs; }
+    if (!c || !isFinite(c[0]) || !isFinite(c[1])) { state.crs = "EPSG:32754"; c = ol.proj.fromLonLat([138.6, -34.93], state.crs); }
+    if (["EPSG:3857", "EPSG:3031", "EPSG:3413"].indexOf(state.crs) >= 0) $("crs").value = state.crs;
+    else if (!/^EPSG:32[67]\d\d$/.test(state.crs)) { $("crs").value = "other"; $("otherrow").hidden = false; $("othercrs").value = state.crs; }
+    refreshLayers();
+    setView(c, h.r && +h.r > 0 ? +h.r : 10);
+    map.on("change:size", function () { var cc = map.getView().getCenter(), r = state.res; layoutFrame(); setView(cc, r); });
+  }
+  window.pixframe = { state: state, frame: frame, geotiff: geotiff, renderFrame: renderFrame, addTiff: addTiff, map: map };
+  start();
+})();
+</script>
+</body>
+</html>
